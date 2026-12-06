@@ -407,7 +407,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       p_low_stock_threshold: input.lowStockThreshold,
     });
 
-    if (error) return { error };
+    if (error) {
+      // Fallback: if RPC isn't exposed in PostgREST schema cache yet, attempt direct RLS-protected inserts
+      const rpcErrCode = (error as { code?: string }).code ?? '';
+      const rpcErrMsg = (error.message ?? '').toLowerCase();
+      if (rpcErrCode === 'PGRST202' || rpcErrMsg.includes('could not find the function')) {
+        await supabase.from('user_profiles').upsert(
+          { id: user.id, preferred_language: input.language },
+          { onConflict: 'id' }
+        );
+        const { data: createdShop, error: shopErr } = await supabase
+          .from('shops')
+          .upsert(
+            {
+              owner_id: user.id,
+              name: input.shopName.trim(),
+              business_type: input.businessType,
+              low_stock_threshold: Math.max(0, input.lowStockThreshold),
+            },
+            { onConflict: 'owner_id' }
+          )
+          .select('*')
+          .single();
+
+        if (shopErr || !createdShop) {
+          return { error: shopErr ?? error };
+        }
+
+        await supabase
+          .from('shop_members')
+          .upsert(
+            {
+              shop_id: (createdShop as Shop).id,
+              user_id: user.id,
+              role: 'owner',
+            },
+            { onConflict: 'shop_id,user_id' }
+          );
+
+        await setAppLanguage(input.language);
+        setShop(createdShop as Shop);
+        setShopRole('owner');
+        await loadUserWorkspace(user);
+        return { error: null };
+      }
+
+      return { error };
+    }
 
     await setAppLanguage(input.language);
     setShop(data as Shop);

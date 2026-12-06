@@ -49,7 +49,13 @@ export const OnboardingPage: React.FC = () => {
         lowStockThreshold: Math.max(0, Number(lowStockThreshold) || 0),
       });
       if (res.error) {
-        setErrorMsg(t(mapAuthErrorToTranslationKey(res.error)));
+        const key = mapAuthErrorToTranslationKey(res.error);
+        const baseMsg = t(key);
+        const detail =
+          key === 'auth.errors.unknown' && res.error.message
+            ? ` (${res.error.message})`
+            : '';
+        setErrorMsg(`${baseMsg}${detail}`);
       }
     } finally {
       setSubmitting(false);

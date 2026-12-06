@@ -367,6 +367,11 @@ begin
     coalesce(nullif(trim(p_business_type), ''), 'kirana'),
     greatest(coalesce(p_low_stock_threshold, 5), 0)
   )
+  on conflict (owner_id) do update
+    set name = excluded.name,
+        business_type = excluded.business_type,
+        low_stock_threshold = excluded.low_stock_threshold,
+        updated_at = now()
   returning * into v_shop;
 
   insert into public.shop_members (shop_id, user_id, role)
@@ -376,6 +381,8 @@ begin
   return v_shop;
 end;
 $$;
+
+grant execute on function public.create_shop_with_owner(text, text, text, numeric) to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 7. Server-Side Login Rate Limiting & Lockout (RLS locked down)
@@ -394,7 +401,7 @@ create or replace function public.check_login_lockout(p_identifier text)
 returns table (is_locked boolean, retry_after_seconds integer, failed_attempts integer)
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_hash text := encode(digest(lower(trim(coalesce(p_identifier, ''))), 'sha256'), 'hex');
@@ -421,7 +428,7 @@ create or replace function public.record_login_attempt(p_identifier text, p_succ
 returns table (is_locked boolean, retry_after_seconds integer, failed_attempts integer)
 language plpgsql
 security definer
-set search_path = public
+set search_path = public, extensions
 as $$
 declare
   v_hash text := encode(digest(lower(trim(coalesce(p_identifier, ''))), 'sha256'), 'hex');
@@ -491,3 +498,8 @@ drop trigger if exists trg_customers_updated on public.customers;
 create trigger trg_customers_updated
   before update on public.customers
   for each row execute function public.set_updated_at();
+
+grant execute on function public.check_login_lockout(text) to anon, authenticated;
+grant execute on function public.record_login_attempt(text, boolean) to anon, authenticated;
+
+notify pgrst, 'reload schema';
