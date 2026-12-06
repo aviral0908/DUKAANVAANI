@@ -512,12 +512,26 @@ create trigger trg_customers_updated
   before update on public.customers
   for each row execute function public.set_updated_at();
 
+grant execute on function public.is_shop_member(uuid) to authenticated;
+grant execute on function public.has_shop_role(uuid, text[]) to authenticated;
 grant execute on function public.check_login_lockout(text) to anon, authenticated;
 grant execute on function public.record_login_attempt(text, boolean) to anon, authenticated;
+
+-- Table-level grants for PostgREST (Row Level Security enforces auth.uid() per-row access)
+grant usage on schema public to anon, authenticated;
+grant select, insert, update, delete on public.user_profiles to authenticated;
+grant select, insert, update, delete on public.shops to authenticated;
+grant select, insert, update, delete on public.shop_members to authenticated;
+grant select, insert, update, delete on public.products to authenticated;
+grant select, insert, update, delete on public.customers to authenticated;
+grant select, insert, update, delete on public.transactions to authenticated;
+grant select, insert, update, delete on public.transaction_items to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke all on public.auth_rate_limits from anon, authenticated;
 
 -- Backfill owner membership for any shop created before shop_members existed
 insert into public.shop_members (shop_id, user_id, role)
 select id, owner_id, 'owner' from public.shops
 on conflict (shop_id, user_id) do nothing;
 
-notify pgrst, 'reload schema';
+select pg_notify('pgrst', 'reload schema');

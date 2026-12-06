@@ -168,4 +168,29 @@ describe('Auth guards, security rules, rate limiting, and error mapping', () => 
       expect(content).not.toContain('GEMINI_API_KEY');
     }
   });
+
+  it('grants authenticated table permissions while enforcing RLS across all user tables in SQL migration', () => {
+    const sqlPath = path.resolve(
+      process.cwd(),
+      'supabase/migrations/202612060001_initial_schema.sql'
+    );
+    const sql = fs.readFileSync(sqlPath, 'utf8');
+
+    for (const table of [
+      'user_profiles',
+      'shops',
+      'shop_members',
+      'products',
+      'customers',
+      'transactions',
+      'transaction_items',
+    ]) {
+      expect(sql).toContain(`alter table public.${table} enable row level security;`);
+      expect(sql).toContain(
+        `grant select, insert, update, delete on public.${table} to authenticated;`
+      );
+    }
+    expect(sql).toContain('alter table public.auth_rate_limits enable row level security;');
+    expect(sql).toContain('revoke all on public.auth_rate_limits from anon, authenticated;');
+  });
 });
