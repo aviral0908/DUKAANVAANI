@@ -45,6 +45,7 @@ export const SettingsPage: React.FC = () => {
   // Language & Voice State
   const currentLang = getLanguageConfig(i18n.language).code;
   const [langMsg, setLangMsg] = useState<string | null>(null);
+  const [shopErr, setShopErr] = useState<string | null>(null);
 
   // Email & Phone State
   const [newEmail, setNewEmail] = useState('');
@@ -67,12 +68,17 @@ export const SettingsPage: React.FC = () => {
   const handleSaveShop = async (e: React.FormEvent) => {
     e.preventDefault();
     setShopMsg(null);
+    setShopErr(null);
     const res = await updateShopDetails({
       name: shopName,
       business_type: businessType,
       low_stock_threshold: Math.max(0, Number(lowStockThreshold) || 0),
     });
-    if (!res.error) setShopMsg(t('settings.shopSaved'));
+    if (res.error) {
+      setShopErr(`${t('auth.errors.unknown')} (${res.error.message})`);
+    } else {
+      setShopMsg(t('settings.shopSaved'));
+    }
   };
 
   const handleSelectLanguage = async (code: string) => {
@@ -265,6 +271,7 @@ export const SettingsPage: React.FC = () => {
               {t('settings.saveShopSettings')}
             </button>
             {shopMsg && <span className="text-sm font-medium text-emerald-700">{shopMsg}</span>}
+            {shopErr && <span className="text-sm font-medium text-red-700">{shopErr}</span>}
           </div>
         </form>
       </section>

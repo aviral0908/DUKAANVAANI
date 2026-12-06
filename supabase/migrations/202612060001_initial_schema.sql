@@ -88,6 +88,11 @@ set search_path = public
 as $$
   select exists (
     select 1
+    from public.shops s
+    where s.id = p_shop_id
+      and s.owner_id = auth.uid()
+  ) or exists (
+    select 1
     from public.shop_members sm
     where sm.shop_id = p_shop_id
       and sm.user_id = auth.uid()
@@ -101,7 +106,15 @@ stable
 security definer
 set search_path = public
 as $$
-  select exists (
+  select (
+    'owner' = any(p_roles)
+    and exists (
+      select 1
+      from public.shops s
+      where s.id = p_shop_id
+        and s.owner_id = auth.uid()
+    )
+  ) or exists (
     select 1
     from public.shop_members sm
     where sm.shop_id = p_shop_id
@@ -501,5 +514,10 @@ create trigger trg_customers_updated
 
 grant execute on function public.check_login_lockout(text) to anon, authenticated;
 grant execute on function public.record_login_attempt(text, boolean) to anon, authenticated;
+
+-- Backfill owner membership for any shop created before shop_members existed
+insert into public.shop_members (shop_id, user_id, role)
+select id, owner_id, 'owner' from public.shops
+on conflict (shop_id, user_id) do nothing;
 
 notify pgrst, 'reload schema';

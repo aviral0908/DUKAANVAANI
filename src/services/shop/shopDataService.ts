@@ -79,6 +79,22 @@ export async function fetchShopWorkspace(shopId: string): Promise<ShopWorkspaceD
       .limit(100),
   ]);
 
+  if (prodRes.error) throw prodRes.error;
+  if (custRes.error) throw custRes.error;
+
+  let txData = txRes.data;
+  if (txRes.error) {
+    // Fallback without embedded relationship join if schema cache hasn't refreshed
+    const plainTxRes = await supabase
+      .from('transactions')
+      .select('*')
+      .eq('shop_id', shopId)
+      .order('created_at', { ascending: false })
+      .limit(100);
+    if (plainTxRes.error) throw plainTxRes.error;
+    txData = plainTxRes.data;
+  }
+
   return {
     products: ((prodRes.data ?? []) as Product[]).map((p) => ({
       ...p,
@@ -91,7 +107,7 @@ export async function fetchShopWorkspace(shopId: string): Promise<ShopWorkspaceD
       balance: Number(c.balance),
       aliases: c.aliases ?? [],
     })),
-    transactions: ((txRes.data ?? []) as TransactionRecord[]).map((tx) => ({
+    transactions: ((txData ?? []) as TransactionRecord[]).map((tx) => ({
       ...tx,
       total_amount: Number(tx.total_amount),
     })),
@@ -340,17 +356,18 @@ export async function applyVoiceCommandToShop(params: {
   }
 
   if (command.intent === 'UPDATE_PRICE' && resolvedItems[0]?.product) {
-    const newPrice = command.amount ?? resolvedItems[0].unitPrice;
-    await supabase
+    const newPrice = Math.max(0, Number(command.amount ?? resolvedItems[0].unitPrice) || 0);
+    const { error: priceErr } = await supabase
       .from('products')
       .update({ price: newPrice })
       .eq('id', resolvedItems[0].product.id)
       .eq('shop_id', shopId);
+    if (priceErr) throw priceErr;
     return;
   }
 
   if (command.intent === 'RECORD_PAYMENT' && resolvedCustomer) {
-    const paidAmount = command.amount ?? 0;
+    const paidAmount = Math.max(0, Number(command.amount) || 0);
     await recordCustomerPayment({
       shopId,
       customer: resolvedCustomer,
@@ -371,28 +388,30 @@ export async function applyVoiceCommandToShop(params: {
         : 'sale';
 
   const itemsTotal = resolvedItems.reduce((sum, item) => sum + item.lineTotal, 0);
-  const totalAmount = command.amount ?? itemsTotal;
+  const totalAmount = Math.max(0, Number(command.amount ?? itemsTotal) || 0);
 
   // Update inventory quantities
   for (const item of resolvedItems) {
     if (!item.product) continue;
     const delta = txType === 'stock_in' ? item.quantity : -item.quantity;
     const nextStock = Math.max(0, Number(item.product.stock) + delta);
-    await supabase
+    const { error: stockErr } = await supabase
       .from('products')
       .update({ stock: nextStock })
       .eq('id', item.product.id)
       .eq('shop_id', shopId);
+    if (stockErr) throw stockErr;
   }
 
   // Update customer udhar balance if khata
   if (txType === 'khata' && resolvedCustomer) {
     const nextBalance = Number(resolvedCustomer.balance) + totalAmount;
-    await supabase
+    const { error: balErr } = await supabase
       .from('customers')
       .update({ balance: nextBalance })
       .eq('id', resolvedCustomer.id)
       .eq('shop_id', shopId);
+    if (balErr) throw balErr;
   }
 
   const { data: txRow, error: txErr } = await supabase
@@ -415,17 +434,18 @@ export async function applyVoiceCommandToShop(params: {
   if (txErr) throw txErr;
 
   if (resolvedItems.length > 0 && txRow) {
-    await supabase.from('transaction_items').insert(
+    const { error: itemsErr } = await supabase.from('transaction_items').insert(
       resolvedItems.map((item) => ({
         transaction_id: (txRow as { id: string }).id,
         shop_id: shopId,
         product_id: item.product?.id ?? null,
         product_name: item.productName,
-        quantity: item.quantity,
+        quantity: Math.max(0, Number(item.quantity) || 0),
         unit: item.unit,
-        unit_price: item.unitPrice,
-        line_total: item.lineTotal,
+        unit_price: Math.max(0, Number(item.unitPrice) || 0),
+        line_total: Math.max(0, Number(item.lineTotal) || 0),
       }))
     );
+    if (itemsErr) throw itemsErr;
   }
 }

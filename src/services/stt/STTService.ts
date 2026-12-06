@@ -88,14 +88,27 @@ export class WebSpeechSTTProvider implements STTProvider {
 
     this.stopListening();
 
-    const recognition = new Ctor();
     const langConfig = getLanguageConfig(options.languageCode);
-
-    // In auto-detect / mixed mode, en-IN / hi-IN handles Indian code-mixed speech well in Chromium STT
-    const recognitionLocale =
+    const primaryLocale =
       options.autoDetect && langConfig.code === 'hinglish'
         ? 'en-IN'
         : langConfig.speechLocale;
+    const fallbackLocale =
+      langConfig.fallbackSpeechLocales?.find((l) => l !== primaryLocale) ?? 'en-IN';
+
+    this.launchRecognition(Ctor, primaryLocale, fallbackLocale, options, callbacks, false);
+  }
+
+  private launchRecognition(
+    Ctor: SpeechRecognitionCtor,
+    recognitionLocale: string,
+    fallbackLocale: string,
+    options: STTOptions,
+    callbacks: STTCallbacks,
+    isFallbackAttempt: boolean
+  ): void {
+    const recognition = new Ctor();
+    let retryingWithFallback = false;
 
     recognition.lang = recognitionLocale;
     recognition.continuous = false;
@@ -125,10 +138,28 @@ export class WebSpeechSTTProvider implements STTProvider {
     };
 
     recognition.onerror = (event) => {
+      if (
+        event.error === 'language-not-supported' &&
+        !isFallbackAttempt &&
+        fallbackLocale !== recognitionLocale
+      ) {
+        retryingWithFallback = true;
+        this.activeRecognition = null;
+        this.launchRecognition(
+          Ctor,
+          fallbackLocale,
+          fallbackLocale,
+          options,
+          callbacks,
+          true
+        );
+        return;
+      }
       callbacks.onError?.(event.error || 'stt_error');
     };
 
     recognition.onend = () => {
+      if (retryingWithFallback) return;
       this.activeRecognition = null;
       callbacks.onEnd?.();
     };

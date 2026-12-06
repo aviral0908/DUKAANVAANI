@@ -13,6 +13,7 @@ import {
   type ShopWorkspaceData,
 } from '../services/shop/shopDataService';
 import { formatINR } from '../utils/numbers';
+import { getErrorMessage } from '../utils/errors';
 
 export const VoicePosPage: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -49,8 +50,13 @@ export const VoicePosPage: React.FC = () => {
 
   useEffect(() => {
     if (!shop) return;
-    fetchShopWorkspace(shop.id).then(setWorkspace).catch(() => {});
-  }, [shop]);
+    fetchShopWorkspace(shop.id)
+      .then(setWorkspace)
+      .catch((err) => {
+        const detail = getErrorMessage(err);
+        if (detail) setErrorMsg(`${t('auth.errors.unknown')} (${detail})`);
+      });
+  }, [shop, t]);
 
   const activeVoiceLang = voiceLangOverride || uiConfig.code;
 
@@ -101,8 +107,9 @@ export const VoicePosPage: React.FC = () => {
         );
         setTtsResult(speakRes);
       }
-    } catch {
-      setErrorMsg(t('auth.errors.unknown'));
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
     } finally {
       setProcessing(false);
     }
@@ -129,8 +136,11 @@ export const VoicePosPage: React.FC = () => {
           setInterimText('');
           void processTranscript(finalText);
         },
-        onError: () => {
+        onError: (code) => {
           setListening(false);
+          if (code && code !== 'aborted') {
+            setErrorMsg(`${t('voice.sttNotSupported')} (${code})`);
+          }
         },
         onEnd: () => {
           setListening(false);
@@ -156,8 +166,9 @@ export const VoicePosPage: React.FC = () => {
       setSavedNotice(t('voice.actionApplied'));
       setEditableCommand(null);
       setParsedResponse(null);
-    } catch {
-      setErrorMsg(t('auth.errors.unknown'));
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
     } finally {
       setSaving(false);
     }

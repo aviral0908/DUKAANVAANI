@@ -9,6 +9,7 @@ import {
 } from '../services/shop/shopDataService';
 import { formatINR, formatIndianNumber } from '../utils/numbers';
 import { formatLocalizedDateTime } from '../utils/dates';
+import { getErrorMessage } from '../utils/errors';
 
 export const DashboardPage: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -19,13 +20,21 @@ export const DashboardPage: React.FC = () => {
     transactions: [],
   });
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!shop) return;
     let active = true;
+    setErrorMsg(null);
     fetchShopWorkspace(shop.id)
       .then((res) => {
         if (active) setData(res);
+      })
+      .catch((err) => {
+        if (active) {
+          const detail = getErrorMessage(err);
+          setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
+        }
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -33,7 +42,7 @@ export const DashboardPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [shop]);
+  }, [shop, t]);
 
   const startOfToday = new Date();
   startOfToday.setHours(0, 0, 0, 0);
@@ -75,6 +84,12 @@ export const DashboardPage: React.FC = () => {
       </div>
 
       {/* KPI Cards */}
+      {errorMsg && (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {errorMsg}
+        </div>
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           icon={<TrendingUp className="h-5 w-5 text-emerald-600" />}

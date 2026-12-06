@@ -11,6 +11,7 @@ import {
 } from '../services/shop/shopDataService';
 import { filterByCrossScriptSearch } from '../utils/fuzzyMatch';
 import { formatINR } from '../utils/numbers';
+import { getErrorMessage } from '../utils/errors';
 
 export const KhataPage: React.FC = () => {
   const { t } = useTranslation();
@@ -24,17 +25,22 @@ export const KhataPage: React.FC = () => {
   const [payingCustomer, setPayingCustomer] = useState<Customer | null>(null);
   const [payAmount, setPayAmount] = useState<string>('');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadCustomers = useCallback(async () => {
     if (!shop) return;
     setLoading(true);
+    setErrorMsg(null);
     try {
       const ws = await fetchShopWorkspace(shop.id);
       setCustomers(ws.customers);
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
     } finally {
       setLoading(false);
     }
-  }, [shop]);
+  }, [shop, t]);
 
   useEffect(() => {
     void loadCustomers();
@@ -54,6 +60,7 @@ export const KhataPage: React.FC = () => {
     e.preventDefault();
     if (!shop || !editing?.name?.trim()) return;
     setSaving(true);
+    setErrorMsg(null);
     try {
       await saveCustomer(shop.id, {
         id: editing.id,
@@ -68,6 +75,9 @@ export const KhataPage: React.FC = () => {
       });
       setEditing(null);
       await loadCustomers();
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
     } finally {
       setSaving(false);
     }
@@ -80,6 +90,7 @@ export const KhataPage: React.FC = () => {
     if (!Number.isFinite(amt) || amt <= 0) return;
 
     setSaving(true);
+    setErrorMsg(null);
     try {
       await recordCustomerPayment({
         shopId: shop.id,
@@ -89,6 +100,9 @@ export const KhataPage: React.FC = () => {
       setPayingCustomer(null);
       setPayAmount('');
       await loadCustomers();
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
     } finally {
       setSaving(false);
     }
@@ -96,8 +110,14 @@ export const KhataPage: React.FC = () => {
 
   const handleDelete = async (id: string) => {
     if (!shop || !window.confirm(t('khata.deleteConfirm'))) return;
-    await deleteCustomerById(shop.id, id);
-    await loadCustomers();
+    setErrorMsg(null);
+    try {
+      await deleteCustomerById(shop.id, id);
+      await loadCustomers();
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
+    }
   };
 
   const totalReceivable = customers.reduce((sum, c) => sum + Math.max(0, c.balance), 0);
@@ -133,6 +153,12 @@ export const KhataPage: React.FC = () => {
           className="h-12 w-full rounded-2xl border border-stone-300 bg-white ps-11 pe-4 text-base text-stone-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-200"
         />
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {errorMsg}
+        </div>
+      )}
 
       {loading ? (
         <div className="py-10 text-center text-sm text-stone-500">{t('common.loading')}</div>

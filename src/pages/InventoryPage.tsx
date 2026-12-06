@@ -10,6 +10,7 @@ import {
 } from '../services/shop/shopDataService';
 import { filterByCrossScriptSearch } from '../utils/fuzzyMatch';
 import { formatINR, formatIndianNumber } from '../utils/numbers';
+import { getErrorMessage } from '../utils/errors';
 
 const UNIT_KEYS = ['pcs', 'kg', 'g', 'litre', 'ml', 'packet', 'dozen', 'box'] as const;
 
@@ -23,17 +24,22 @@ export const InventoryPage: React.FC = () => {
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
   const [aliasesInput, setAliasesInput] = useState('');
   const [saving, setSaving] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const loadProducts = useCallback(async () => {
     if (!shop) return;
     setLoading(true);
+    setErrorMsg(null);
     try {
       const ws = await fetchShopWorkspace(shop.id);
       setProducts(ws.products);
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
     } finally {
       setLoading(false);
     }
-  }, [shop]);
+  }, [shop, t]);
 
   useEffect(() => {
     void loadProducts();
@@ -60,6 +66,7 @@ export const InventoryPage: React.FC = () => {
     e.preventDefault();
     if (!shop || !editing?.name?.trim()) return;
     setSaving(true);
+    setErrorMsg(null);
     try {
       const aliases = aliasesInput
         .split(',')
@@ -80,6 +87,9 @@ export const InventoryPage: React.FC = () => {
       });
       setEditing(null);
       await loadProducts();
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
     } finally {
       setSaving(false);
     }
@@ -87,8 +97,14 @@ export const InventoryPage: React.FC = () => {
 
   const handleDelete = async (id: string) => {
     if (!shop || !window.confirm(t('inventory.deleteConfirm'))) return;
-    await deleteProductById(shop.id, id);
-    await loadProducts();
+    setErrorMsg(null);
+    try {
+      await deleteProductById(shop.id, id);
+      await loadProducts();
+    } catch (err) {
+      const detail = getErrorMessage(err);
+      setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
+    }
   };
 
   const filtered = filterByCrossScriptSearch(search, products);
@@ -118,6 +134,12 @@ export const InventoryPage: React.FC = () => {
           className="h-12 w-full rounded-2xl border border-stone-300 bg-white ps-11 pe-4 text-base text-stone-900 outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-200"
         />
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {errorMsg}
+        </div>
+      )}
 
       {loading ? (
         <div className="py-10 text-center text-sm text-stone-500">{t('common.loading')}</div>

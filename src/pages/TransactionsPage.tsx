@@ -7,6 +7,7 @@ import {
 } from '../services/shop/shopDataService';
 import { formatINR } from '../utils/numbers';
 import { formatLocalizedDateTime } from '../utils/dates';
+import { getErrorMessage } from '../utils/errors';
 
 export const TransactionsPage: React.FC = () => {
   const { t, i18n } = useTranslation();
@@ -15,13 +16,19 @@ export const TransactionsPage: React.FC = () => {
   const [transactions, setTransactions] = useState<TransactionRecord[]>([]);
   const [filter, setFilter] = useState<string>('all');
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!shop) return;
+    setErrorMsg(null);
     fetchShopWorkspace(shop.id)
       .then((ws) => setTransactions(ws.transactions))
+      .catch((err) => {
+        const detail = getErrorMessage(err);
+        setErrorMsg(detail ? `${t('auth.errors.unknown')} (${detail})` : t('auth.errors.unknown'));
+      })
       .finally(() => setLoading(false));
-  }, [shop]);
+  }, [shop, t]);
 
   const visible =
     filter === 'all' ? transactions : transactions.filter((tx) => tx.type === filter);
@@ -54,6 +61,12 @@ export const TransactionsPage: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {errorMsg && (
+        <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          {errorMsg}
+        </div>
+      )}
 
       {loading ? (
         <div className="py-10 text-center text-sm text-stone-500">{t('common.loading')}</div>
