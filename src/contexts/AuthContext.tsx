@@ -168,30 +168,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setProfile((insertedProfile as UserProfile | null) ?? null);
     }
 
-    // Fetch shop membership & shop (supports owner and future manager/cashier staff)
-    const { data: membershipData } = await supabase
+    // Fetch shop directly by owner_id first (avoids PostgREST embedded-join cache issues),
+    // then fall back to shop_members for future staff roles (manager / cashier).
+    const { data: ownedShop, error: ownedErr } = await supabase
+      .from('shops')
+      .select('*')
+      .eq('owner_id', activeUser.id)
+      .maybeSingle();
+
+    if (ownedErr) {
+      // Preserve current shop state on transient/query errors rather than flickering back to /onboarding
+      return;
+    }
+
+    if (ownedShop) {
+      setShop(ownedShop as Shop);
+      setShopRole('owner');
+      return;
+    }
+
+    const { data: membershipData, error: memberErr } = await supabase
       .from('shop_members')
-      .select('role, shop:shops(*)')
+      .select('shop_id, role')
       .eq('user_id', activeUser.id)
       .limit(1)
       .maybeSingle();
 
-    if (membershipData && membershipData.shop) {
-      const shopObj = Array.isArray(membershipData.shop)
-        ? membershipData.shop[0]
-        : membershipData.shop;
-      setShop((shopObj as Shop) ?? null);
-      setShopRole((membershipData.role as ShopRole) ?? 'owner');
-    } else {
-      // Fallback check directly on shops.owner_id
-      const { data: ownedShop } = await supabase
+    if (memberErr) {
+      return;
+    }
+
+    if (membershipData) {
+      const { data: memberShop, error: memberShopErr } = await supabase
         .from('shops')
         .select('*')
-        .eq('owner_id', activeUser.id)
+        .eq('id', (membershipData as { shop_id: string }).shop_id)
         .maybeSingle();
-      setShop((ownedShop as Shop | null) ?? null);
-      setShopRole(ownedShop ? 'owner' : null);
+
+      if (memberShopErr) {
+        return;
+      }
+
+      if (memberShop) {
+        setShop(memberShop as Shop);
+        setShopRole((membershipData as { role: ShopRole }).role ?? 'cashier');
+        return;
+      }
     }
+
+    setShop(null);
+    setShopRole(null);
   }, []);
 
   const refreshAuthState = useCallback(async () => {
@@ -400,6 +426,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ): Promise<AuthActionResult> => {
     if (!supabase || !user) return { error: new Error('SUPABASE_NOT_CONFIGURED') };
 
+    const finalizeOnboardingState = async (createdShop: Shop) => {
+      await setAppLanguage(input.language);
+      setShop(createdShop);
+      setShopRole('owner');
+      setProfile((prev) =>
+        prev
+          ? { ...prev, preferred_language: input.language }
+          : {
+              id: user.id,
+              preferred_language: input.language,
+              auto_detect_voice: true,
+              tts_enabled: true,
+              voice_language_override: null,
+              full_name: null,
+              phone: user.phone ?? null,
+            }
+      );
+    };
+
     const { data, error } = await supabase.rpc('create_shop_with_owner', {
       p_name: input.shopName.trim(),
       p_business_type: input.businessType,
@@ -445,20 +490,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             { onConflict: 'shop_id,user_id' }
           );
 
-        await setAppLanguage(input.language);
-        setShop(createdShop as Shop);
-        setShopRole('owner');
-        await loadUserWorkspace(user);
+        await finalizeOnboardingState(createdShop as Shop);
         return { error: null };
       }
 
       return { error };
     }
 
-    await setAppLanguage(input.language);
-    setShop(data as Shop);
-    setShopRole('owner');
-    await loadUserWorkspace(user);
+    const created = data as Shop | null;
+    if (!created || !created.id) {
+      return { error: new Error('Shop record was not returned by database') };
+    }
+
+    await finalizeOnboardingState(created);
     return { error: null };
   };
 
